@@ -1,6 +1,6 @@
 # Android Interview Questions
 
-15 Android interview questions explained in detail — har question ke saath full explanation, code example, simple Hinglish summary, common galat jawab, aur follow-up question. Ek complete revision guide for Android developers.
+20 Android interview questions explained in detail — har question ke saath full explanation, code example, simple Hinglish summary, common galat jawab, aur follow-up question. Ek complete revision guide for Android developers.
 
 > **Kaise padhein:** Pehle full explanation samjho, phir code dekho, phir "In simple words" se revise karo. "Galat jawab" woh hai jo interview mein aksar galti se bol diya jata hai — usse bacho. "Follow-up" woh sawaal hai jo interviewer iske baad pooch sakta hai.
 
@@ -374,8 +374,151 @@ println(a === a)  // true  — same object
 
 ---
 
+---
+
+## 16. What is the difference between `remember` and `rememberSaveable` in Jetpack Compose?
+
+**Full explanation:** `remember` keeps a value across recompositions while the composable stays in the composition, but it is lost when the Activity is recreated (for example on rotation) or the process is killed. `rememberSaveable` also survives recomposition, and additionally saves the value in the saved instance state, so it survives configuration changes and process death, as long as the value can be stored in a `Bundle` (or a custom `Saver` is provided). Use `remember` for transient UI objects and `rememberSaveable` for user input and UI state that must come back, such as text in a search field or a selected tab.
+
+**Code example:**
+```kotlin
+@Composable
+fun SearchScreen() {
+    // Lost on rotation
+    var query1 by remember { mutableStateOf("") }
+
+    // Survives rotation and process death
+    var query2 by rememberSaveable { mutableStateOf("") }
+
+    TextField(value = query2, onValueChange = { query2 = it })
+}
+```
+
+**In simple words (Hinglish):** `remember` sirf tab tak yaad rakhta hai jab tak screen zinda hai; phone rotate karo to value gayab. `rememberSaveable` value ko saved state mein bhi rakh deta hai, isliye rotation ya app process kill hone ke baad bhi value wapas mil jaati hai. User ne jo type kiya hai, woh khona nahi chahiye — wahan `rememberSaveable` lagao.
+
+**Galat jawab:** "`rememberSaveable` har cheez hamesha ke liye save kar deta hai, database ki tarah." Galat — yeh sirf saved instance state hai, permanent storage nahi; app ko force-stop / task remove karne par yeh bhi ja sakta hai, aur badi ya non-parcelable values ismein nahi rakhni chahiye.
+
+**Follow-up:** Custom object ko `rememberSaveable` mein kaise save karenge (`Saver` / `@Parcelize`)? `rememberSaveable` aur ViewModel state mein kab kaunsa use karenge?
+
+---
+
+## 17. What is the difference between `StateFlow` and `SharedFlow`?
+
+**Full explanation:** `StateFlow` is a state holder: it always has a current value, new collectors immediately receive the latest value, and equal consecutive values are not re-emitted. It is ideal for UI state. `SharedFlow` is an event stream: it has no initial/current value by default, collectors only receive emissions after they start collecting (unless `replay` is set), and it can emit the same value repeatedly. It is ideal for one-time events such as navigation, toasts and snackbars. In short: state = `StateFlow`, events = `SharedFlow`.
+
+**Code example:**
+```kotlin
+class HomeViewModel : ViewModel() {
+    // UI state — always has a current value
+    private val _uiState = MutableStateFlow(UiState.Loading)
+    val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    // One-time events — no current value
+    private val _events = MutableSharedFlow<String>()
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    fun onSaveClicked() {
+        viewModelScope.launch { _events.emit("Saved successfully") }
+    }
+}
+```
+
+**In simple words (Hinglish):** `StateFlow` ek notice board hai — jo bhi aayega, use latest state turant dikhega. `SharedFlow` ek announcement hai — jo uss time sun raha tha, usi ko suna; baad mein aane wale ko purani announcement dobara nahi sunayi degi. Screen ki halat ke liye `StateFlow`, ek baar wale kaam (toast, navigation) ke liye `SharedFlow`.
+
+**Galat jawab:** "Dono ek hi hain, `SharedFlow` bas `StateFlow` ka naya version hai." Galat — `StateFlow` ke paas hamesha current value hoti hai aur woh duplicate values rokta hai; `SharedFlow` events ke liye hai aur uski koi current value nahi hoti.
+
+**Follow-up:** `SharedFlow` mein `replay` aur `extraBufferCapacity` kya karte hain? One-time event ke liye `Channel` vs `SharedFlow` kab use karenge?
+
+---
+
+## 18. Why do we use a ViewModel? (ViewModel kyun use karte hain?)
+
+**Full explanation:** We use a ViewModel to separate UI logic and screen state from the Activity/Fragment, and to keep that state alive across configuration changes such as rotation. Without a ViewModel, rotation recreates the Activity and loaded data, scroll position and in-progress work can be lost or re-fetched. A ViewModel also gives a clear place for `viewModelScope` coroutines, survives until the screen is permanently finished, and makes UI logic easier to test without an Android UI. It should not hold references to Views, Activities or Contexts that can leak.
+
+**Code example:**
+```kotlin
+class ProfileViewModel : ViewModel() {
+    private val _name = MutableStateFlow("")
+    val name: StateFlow<String> = _name.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _name.value = repository.loadName() // not re-run on rotation
+        }
+    }
+}
+
+// In the Activity/Fragment:
+val viewModel: ProfileViewModel by viewModels()
+```
+
+**In simple words (Hinglish):** Screen rotate hone par Activity dobara banti hai, lekin ViewModel wahi purana rehta hai. Isliye data dobara load nahi hota aur user ka kaam kharab nahi hota. Samjho Activity ek dukaan ka counter hai jo badal sakta hai, aur ViewModel peeche wala register hai jismein hisaab safe rehta hai.
+
+**Galat jawab:** "ViewModel database hai, ismein data hamesha ke liye save ho jaata hai." Galat — process kill ho jaye to ViewModel bhi khatm ho jaata hai; permanent data ke liye database / DataStore chahiye, aur process death ke liye `SavedStateHandle`.
+
+**Follow-up:** ViewModel kab clear hota hai (`onCleared()`)? Activity aur Fragment ke beech ViewModel share kaise karte hain?
+
+---
+
+## 19. What is `DiffUtil` in RecyclerView and why is it used?
+
+**Full explanation:** `DiffUtil` calculates the difference between an old list and a new list and dispatches only the necessary insert, remove, move and update notifications to the adapter, instead of refreshing the whole list with `notifyDataSetChanged()`. This gives correct item animations, avoids rebinding unchanged rows, and keeps scroll position stable. With `ListAdapter`, you provide a `DiffUtil.ItemCallback`: `areItemsTheSame()` checks identity (usually a stable ID) and `areContentsTheSame()` checks whether the displayed data changed. For large lists, the diff calculation should run off the main thread, which `ListAdapter` handles for you.
+
+**Code example:**
+```kotlin
+object UserDiff : DiffUtil.ItemCallback<User>() {
+    override fun areItemsTheSame(old: User, new: User) = old.id == new.id
+    override fun areContentsTheSame(old: User, new: User) = old == new
+}
+
+class UserAdapter : ListAdapter<User, UserViewHolder>(UserDiff) {
+    // onCreateViewHolder / onBindViewHolder as usual
+}
+
+// Update the list:
+adapter.submitList(newUsers)
+```
+
+**In simple words (Hinglish):** Puri list ko dobara banane ki jagah `DiffUtil` sirf yeh dekhta hai ki kya badla — kaunsa item aaya, kaunsa gaya, kaunsa change hua. Sirf utna hi update hota hai, isliye list smooth chalti hai, animation sahi aata hai aur scroll idhar-udhar nahi kudta.
+
+**Galat jawab:** "`notifyDataSetChanged()` hi kaafi hai, `DiffUtil` sirf animation ke liye hai." Galat — `notifyDataSetChanged()` puri list rebind karta hai, animation aur scroll state kharab ho sakte hain, aur performance bhi girti hai.
+
+**Follow-up:** `areItemsTheSame()` aur `areContentsTheSame()` mein galti ho to kya bug aayega? `getChangePayload()` partial update ke liye kaise use hota hai?
+
+---
+
+## 20. What are Activity launch modes in Android?
+
+**Full explanation:** Launch modes control how an Activity instance is created and placed in a task's back stack. `standard` creates a new instance every time. `singleTop` reuses the instance if it is already at the top of the stack, delivering the new intent via `onNewIntent()`. `singleTask` keeps one instance in its task, clearing activities above it. `singleInstance` keeps the activity alone in its own task. Choose based on navigation behaviour: for example `singleTop`/`singleTask` for a home or notification-target screen to avoid duplicate copies stacking up.
+
+**Code example:**
+```xml
+<activity
+    android:name=".MainActivity"
+    android:launchMode="singleTop" />
+
+<activity
+    android:name=".HomeActivity"
+    android:launchMode="singleTask" />
+```
+
+```kotlin
+override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent) // handle the new intent in the existing instance
+}
+```
+
+**In simple words (Hinglish):** Launch mode batata hai ki jab hum kisi screen ko dobara kholenge to nayi copy banegi ya purani wali hi use hogi. `standard` har baar nayi copy, `singleTop` upar wali copy hi reuse, `singleTask` pure task mein ek hi copy, aur `singleInstance` bilkul akela apne task mein. Galat mode chunoge to back dabane par wahi screen baar-baar dikhegi.
+
+**Galat jawab:** "Launch mode sirf manifest ki setting hai, back stack par iska koi asar nahi hota." Galat — launch mode hi decide karta hai ki back stack mein kitni copies hongi aur Back dabane par user kahan jayega.
+
+**Follow-up:** `singleTask` aur `singleInstance` mein kya farak hai? Intent flags (`FLAG_ACTIVITY_CLEAR_TOP`, `FLAG_ACTIVITY_SINGLE_TOP`) launch mode ko kaise override karte hain?
+
+---
+
 ## Get the complete kit
 
-Want all questions, answers, and revision material in one place?
+Full PDF kit with detailed answers, code examples, Hinglish explanations and follow-up questions:
 
-👉 **[Get the Android Interview Kit](https://topmate.io/nityagstudio/2476330)**
+https://topmate.io/nityagstudio/2476330
